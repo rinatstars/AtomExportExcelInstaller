@@ -92,6 +92,7 @@ def git_push(version: str):
     except subprocess.CalledProcessError as e:
         print("⚠️ Ошибка при git операции:", e)
 
+
 def build():
     version = get_version()
     dist_dir = os.path.join("dist", f"v{version}")

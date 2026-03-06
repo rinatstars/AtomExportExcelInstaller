@@ -181,26 +181,72 @@ def copy_tree(src, dst):
             shutil.copy2(src_file, dst_file)
 
 # -------------------------
-# Настройка settings.json
+# Настройка settings.json и ast_config.txt
 # -------------------------
 
-def configure_settings_json(settings_path, atom_root):
+def configure_settings_json(settings_path, atom_root, xml_dir=None):
 
     reports_dir = os.path.join(atom_root, "Reports")
 
     with open(settings_path, "r", encoding="utf-8") as f:
         data = json.load(f)
 
-    data["xml_folder"] = reports_dir
+    data["report_folder"] = reports_dir
+    if xml_dir is not None:
+        data["xml_folder"] = xml_dir
+    else:
+        data["xml_folder"] = reports_dir
 
     with open(settings_path, "w", encoding="utf-8") as f:
         json.dump(data, f, indent=4, ensure_ascii=False)
+
+
+def save_last_config(config_file, script_dir):
+    """Сохранение пути к последнему открытому файлу"""
+    if config_file:
+        try:
+            with open(os.path.join(script_dir, "last_config.txt"), "w") as f:
+                f.write(config_file)
+        except:
+            pass
+
+# -------------------------
+# Проверка настройки в DB.ini
+# -------------------------
+
+def get_existing_export_dir(db_ini):
+
+    config = configparser.ConfigParser()
+    config.optionxform = str
+
+    try:
+        config.read(db_ini, encoding="utf-8")
+    except UnicodeDecodeError:
+        config.read(db_ini, encoding="cp1251")
+
+    try:
+        auto_export_enabled = config["dbSettings"].get("autoExport") == "1"
+
+        bxml = config["AutoExport"].get("bXML") == "1"
+        bspd = config["AutoExport"].get("bSPD") == "1"
+
+        if auto_export_enabled and (bxml or bspd):
+
+            path = config["AutoExport"].get("dir")
+
+            if path:
+                return path.rstrip("\\/")
+
+    except Exception:
+        pass
+
+    return None
 
 # -------------------------
 # Настройка DB.ini
 # -------------------------
 
-def configure_db_ini(db_ini, scripts_path):
+def configure_db_ini(db_ini, scripts_path, bSPD_to_zero=False):
 
     config = configparser.ConfigParser()
     config.optionxform = str
@@ -221,6 +267,8 @@ def configure_db_ini(db_ini, scripts_path):
         scripts_path, "exportExcel.exe"
     )
     config["AutoExport"]["bXML"] = "1"
+    if bSPD_to_zero:
+        config["AutoExport"]["bSPD"] = "0"
 
     if "dbSettings" not in config:
         config["dbSettings"] = {}
@@ -262,7 +310,16 @@ def install(atom_root, ui):
     if not os.path.exists(settings_dst):
         shutil.copy2(settings_src, settings_dst)
 
-    configure_settings_json(settings_dst, atom_root)
+    db_ini = os.path.join(atom_root, "Ini", "DB.ini")
+    existing_export_dir = get_existing_export_dir(db_ini)
+    if existing_export_dir is not None:
+        configure_settings_json(settings_dst, atom_root, existing_export_dir)
+        configure_db_ini(db_ini, scripts_dir)
+    else:
+        configure_settings_json(settings_dst, atom_root)
+        configure_db_ini(db_ini, scripts_dir, True)
+
+    save_last_config(settings_dst, scripts_dir)
 
     copy_file(
         os.path.join(payload, "version.txt"),
@@ -278,11 +335,7 @@ def install(atom_root, ui):
 
     ui.step("Настройка Atom...", 90)
 
-    db_ini = os.path.join(atom_root, "Ini", "DB.ini")
-    configure_db_ini(db_ini, scripts_dir)
-
     ui.step("Завершение установки...", 100)
-
 
 # -------------------------
 # Основная функция
